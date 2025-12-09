@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Smart Wafer Monitoring</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        :root {
+            --bg-color: #1e1e2f; --card-bg: #27293d; --text-color: #ffffff;
+            --table-header: #333; --accent-color: #00d2d3;
+        }
+        [data-theme="light"] {
+            --bg-color: #f4f7f6; --card-bg: #ffffff; --text-color: #333333;
+            --table-header: #e9ecef; --accent-color: #0984e3;
+        }
+
+        body { background-color: var(--bg-color); color: var(--text-color); font-family: 'Segoe UI', sans-serif; transition: 0.3s; }
+        .card { background-color: var(--card-bg); border: none; margin-bottom: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .card-header { background-color: transparent; border-bottom: 1px solid #444; font-weight: bold; color: var(--accent-color); }
+        .btn-custom { background-color: var(--accent-color); color: #fff; border: none; font-weight: bold; margin-left: 5px; }
+        
+        table { color: var(--text-color) !important; }
+        .table-hover tbody tr:hover { color: var(--text-color); background-color: rgba(0,0,0,0.05); }
+
+        .switch { position: relative; display: inline-block; width: 50px; height: 26px; vertical-align: middle; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 34px; }
+        .slider:before { position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: var(--accent-color); }
+        input:checked + .slider:before { transform: translateX(24px); }
+
+        .badge-normal { background-color: #1dd1a1; color: white; padding: 5px 10px; border-radius: 10px; }
+        .badge-defect { background-color: #ff6b6b; color: white; padding: 5px 10px; border-radius: 10px; animation: blink 1.5s infinite; }
+        @keyframes blink { 50% { opacity: 0.5; } }
+        .progress { height: 10px; background-color: #444; margin-bottom: 10px; }
+        [data-theme="light"] .progress { background-color: #e9ecef; }
+        .stats-label { font-size: 0.9em; display: flex; justify-content: space-between; margin-bottom: 2px; }
+
+        /* [NEW] 히트맵 스타일 */
+        .heatmap-grid {
+            display: grid;
+            grid-template-columns: repeat(26, 1fr);
+            gap: 1px;
+            background: #333;
+            width: 100%;
+            aspect-ratio: 1; /* 정사각형 유지 */
+            border: 2px solid #555;
+        }
+        .heat-cell {
+            width: 100%; height: 100%;
+            background-color: #1e272e;
+            transition: background-color 0.5s;
+        }
+    </style>
+</head>
+<body data-theme="dark">
+    <div class="container py-4">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h1 class="fw-bold">🏭 AI Smart Wafer Monitoring</h1>
+                <p class="mb-0" style="opacity: 0.7;">통합 공정 관제 시스템 (Heatmap Ver.)</p>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <div class="me-3">
+                    <span class="me-2 fw-bold">Theme</span>
+                    <label class="switch">
+                        <input type="checkbox" id="theme-toggle" onchange="toggleTheme()">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <button onclick="askFileName()" class="btn btn-success fw-bold">📥 엑셀 다운로드</button>
+                <a href="/predict_demo" class="btn btn-custom">🎲 데모</a>
+                <a href="/logs" class="btn btn-secondary fw-bold">📜 전체 로그</a>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-3">
+                <div class="card text-center p-3">
+                    <h2 class="fw-bold text-primary">{{ (summary.get('test_acc', 0) * 100) | round(2) }}%</h2>
+                    <div class="text-muted">AI 모델 정확도</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center p-3">
+                    <h2 class="fw-bold" id="total-count">0</h2>
+                    <div class="text-muted">총 판독 건수</div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card p-3">
+                    <h5 class="fw-bold">📊 불량 유형별 통계</h5>
+                    <div id="stats-container" style="max-height: 100px; overflow-y: auto;">
+                        <div class="text-center text-muted mt-4">데이터 수신 대기중...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-4">
+                <div class="card" style="height: 400px;">
+                    <div class="card-header">📡 실시간 로그 (Live)</div>
+                    <div class="card-body p-0" style="overflow-y: auto;">
+                        <table class="table table-hover mb-0 text-center">
+                            <thead><tr><th>시간</th><th>결과</th><th>신뢰도</th></tr></thead>
+                            <tbody id="log-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card" style="height: 400px;">
+                    <div class="card-header">📉 불량 발생 추이 (10분)</div>
+                    <div class="card-body">
+                        <canvas id="trendChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card" style="height: 400px;">
+                    <div class="card-header d-flex justify-content-between">
+                        <span>🔥 누적 불량 히트맵</span>
+                        <small class="text-muted">Global Heatmap</small>
+                    </div>
+                    <div class="card-body d-flex justify-content-center align-items-center">
+                        <div id="heatmap-grid" class="heatmap-grid">
+                            </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function askFileName() {
+            let name = prompt("저장할 파일명:", "wafer_logs");
+            if (name) window.location.href = "/download_csv?filename=" + encodeURIComponent(name);
+        }
+
+        const savedTheme = localStorage.getItem('theme') || 'dark';
+        document.body.setAttribute('data-theme', savedTheme);
+        document.getElementById('theme-toggle').checked = (savedTheme === 'light');
+
+        function toggleTheme() {
+            const newTheme = document.getElementById('theme-toggle').checked ? 'light' : 'dark';
+            document.body.setAttribute('data-theme', newTheme);
+            localStorage.setItem('theme', newTheme);
+        }
+
+        // 차트 설정
+        const ctx = document.getElementById('trendChart').getContext('2d');
+        const trendChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: [], datasets: [{ label: '불량수', data: [], borderColor: '#ff6b6b', borderWidth: 2, tension: 0.3 }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
+        });
+
+        // 히트맵 초기화 (26x26)
+        const heatmapContainer = document.getElementById('heatmap-grid');
+        for(let i=0; i<26*26; i++) {
+            let cell = document.createElement('div');
+            cell.className = 'heat-cell';
+            cell.id = `heat-${i}`;
+            heatmapContainer.appendChild(cell);
+        }
+
+        // 데이터 갱신 루프
+        async function updateDashboard() {
+            try {
+                // 1. 기본 상태 업데이트
+                const res = await fetch('/api/status');
+                const data = await res.json();
+                document.getElementById('total-count').textContent = data.total;
+
+                // 로그
+                const tbody = document.getElementById('log-table-body');
+                tbody.innerHTML = '';
+                data.logs.forEach(log => {
+                    const badge = log[2] === 'none' ? `<span class="badge-normal">정상</span>` : `<span class="badge-defect">${log[2]}</span>`;
+                    tbody.innerHTML += `<tr><td>${log[1]}</td><td>${badge}</td><td>${log[3].toFixed(0)}%</td></tr>`;
+                });
+
+                // 통계바
+                const statsBox = document.getElementById('stats-container');
+                statsBox.innerHTML = '';
+                for (const [label, count] of Object.entries(data.stats)) {
+                    const w = (count/data.total)*100;
+                    statsBox.innerHTML += `<div class="stats-label"><span>${label}</span><span>${count}</span></div><div class="progress"><div class="progress-bar" style="width:${w}%; background:${label=='none'?'#1dd1a1':'#ff6b6b'}"></div></div>`;
+                }
+
+                // 차트
+                trendChart.data.labels = data.trend_labels;
+                trendChart.data.datasets[0].data = data.trend_data;
+                trendChart.update();
+
+                // 2. [NEW] 히트맵 업데이트 (별도 API 호출)
+                const resHeat = await fetch('/api/heatmap');
+                const dataHeat = await resHeat.json();
+                const map = dataHeat.heatmap.flat(); // 2차원 -> 1차원
+                const maxVal = dataHeat.max_val;
+
+                map.forEach((val, idx) => {
+                    const cell = document.getElementById(`heat-${idx}`);
+                    // 값이 높을수록 빨간색 불투명도 증가
+                    const intensity = val / maxVal; 
+                    if (val > 0) {
+                        cell.style.backgroundColor = `rgba(255, 50, 50, ${Math.max(0.2, intensity)})`;
+                        cell.title = `불량 횟수: ${val}회`;
+                    } else {
+                        cell.style.backgroundColor = '#1e272e'; // 기본 배경
+                    }
+                });
+
+            } catch (e) { console.error(e); }
+        }
+
+        setInterval(updateDashboard, 2000);
+        updateDashboard();
+    </script>
+</body>
+</html>

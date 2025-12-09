@@ -1,0 +1,19 @@
+{
+  "train_acc": 0.9935998916625977,
+  "val_acc": 0.9901202917098999,
+  "test_acc": 0.9901202917098999,
+  "n_samples_before_aug": 14366,
+  "n_samples_after_aug": 28218,
+  "n_classes": 9,
+  "class_counts": {
+    "Center": 2160,
+    "Donut": 2002,
+    "Edge-Loc": 2368,
+    "Edge-Ring": 2046,
+    "Loc": 2376,
+    "Near-full": 2032,
+    "Random": 2146,
+    "Scratch": 2088,
+    "none": 11000
+  }
+}

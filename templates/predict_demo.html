@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>AI Catchmind - Wafer Draw</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #1e1e2f; color: #fff; user-select: none; font-family: 'Segoe UI', sans-serif; }
+        .container { max-width: 900px; margin-top: 40px; }
+        
+        /* 캔버스 스타일 */
+        .canvas-container {
+            display: grid;
+            grid-template-columns: repeat(26, 1fr);
+            gap: 1px;
+            background-color: #444;
+            width: 400px;
+            height: 400px;
+            margin: 0 auto;
+            border: 4px solid #666;
+            border-radius: 8px;
+            cursor: crosshair;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        .pixel {
+            width: 100%;
+            height: 100%;
+            background-color: #1e272e; /* 기본 배경 (0) */
+            transition: background-color 0.1s;
+        }
+        
+        .pixel.wafer { background-color: #7f8c8d; } /* 정상 웨이퍼 (1) */
+        .pixel.defect { background-color: #f1c40f; box-shadow: 0 0 5px #f1c40f; } /* 불량 (2) */
+
+        /* 결과창 스타일 */
+        .result-box {
+            background: #27293d;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+        
+        .result-label { font-size: 3rem; font-weight: bold; color: #00d2d3; margin: 10px 0; }
+        .result-conf { color: #aaa; font-size: 1.2rem; }
+        
+        .btn-tool { width: 120px; margin: 5px; font-weight: bold; padding: 10px; }
+        .active-tool { border: 2px solid #fff; transform: scale(1.05); box-shadow: 0 0 10px rgba(255,255,255,0.3); }
+        
+        .guide-box { background: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 15px; margin-top: 20px; font-size: 0.9rem; color: #ccc; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h1 class="fw-bold">🎨 AI 캐치마인드</h1>
+                <p class="text-muted mb-0">직접 그려서 AI의 판단력을 테스트해보세요</p>
+            </div>
+            <a href="/" class="btn btn-outline-light">🏠 대시보드로 돌아가기</a>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-md-6 text-center">
+                <div class="mb-3">
+                    <button class="btn btn-warning btn-tool active-tool" id="btn-draw" onclick="setMode(2)">✏️ 불량 그리기</button>
+                    <button class="btn btn-secondary btn-tool" id="btn-erase" onclick="setMode(1)">🧼 지우개</button>
+                </div>
+                
+                <div id="canvas" class="canvas-container" 
+                     onmousedown="startDrawing()" 
+                     onmouseup="stopDrawing()" 
+                     onmouseleave="stopDrawing()">
+                     </div>
+
+                <div class="mt-4">
+                    <button onclick="resetCanvas()" class="btn btn-danger px-4 me-2">🗑️ 모두 지우기</button>
+                    <button onclick="predict()" class="btn btn-success btn-lg px-5">🚀 분석하기</button>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="result-box">
+                    <h4 class="text-muted">AI 분석 결과</h4>
+                    <div id="loading" style="display:none;" class="my-3">
+                        <div class="spinner-border text-primary" role="status"></div>
+                        <div class="mt-2">분석 중...</div>
+                    </div>
+                    <div id="result-area">
+                        <div id="pred-label" class="result-label">?</div>
+                        <div id="pred-conf" class="result-conf">그림을 그리고 분석 버튼을 누르세요</div>
+                    </div>
+                </div>
+                
+                <div class="guide-box">
+                    <strong>💡 사용 팁:</strong>
+                    <ul class="mb-0 ps-3 mt-2">
+                        <li><b>[불량 그리기]</b>를 선택하고 마우스로 드래그하세요.</li>
+                        <li><b>도넛(Donut)</b> 모양이나 <b>직선(Scratch)</b>을 그려보세요.</li>
+                        <li>모두 지우기를 누르면 깨끗한 웨이퍼(정상)로 돌아갑니다.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        let isDrawing = false;
+        let currentMode = 2; // 2: 불량(노랑), 1: 정상(회색), 0: 배경(검정)
+        let gridData = [];
+
+        // 1. 그리드 초기화 (26x26)
+        function initGrid() {
+            canvas.innerHTML = '';
+            gridData = [];
+            for (let i = 0; i < 26 * 26; i++) {
+                const div = document.createElement('div');
+                div.classList.add('pixel', 'wafer'); // 기본값: 정상 웨이퍼
+                div.dataset.index = i;
+                
+                // 마우스 이벤트 연결
+                div.addEventListener('mouseover', (e) => { if(isDrawing) paint(e.target); });
+                div.addEventListener('mousedown', (e) => { paint(e.target); });
+                
+                canvas.appendChild(div);
+                gridData.push(1); // 데이터 초기화 (1: 정상)
+            }
+        }
+
+        function startDrawing() { isDrawing = true; }
+        function stopDrawing() { isDrawing = false; }
+
+        // 2. 색칠하기
+        function paint(element) {
+            const idx = element.dataset.index;
+            gridData[idx] = currentMode;
+            
+            element.className = 'pixel'; // 클래스 초기화
+            if (currentMode === 2) element.classList.add('defect');
+            else if (currentMode === 1) element.classList.add('wafer');
+        }
+
+        // 3. 모드 변경
+        function setMode(mode) {
+            currentMode = mode;
+            document.querySelectorAll('.btn-tool').forEach(b => b.classList.remove('active-tool'));
+            if (mode === 2) document.getElementById('btn-draw').classList.add('active-tool');
+            else document.getElementById('btn-erase').classList.add('active-tool');
+        }
+
+        // 4. 리셋
+        function resetCanvas() {
+            initGrid();
+            document.getElementById('pred-label').innerText = '?';
+            document.getElementById('pred-label').style.color = '#00d2d3';
+            document.getElementById('pred-conf').innerText = '초기화되었습니다.';
+        }
+
+        // 5. AI 예측 요청
+        async function predict() {
+            // 로딩 표시
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('result-area').style.opacity = '0.3';
+
+            // 1차원 배열 -> 2차원 배열 변환
+            const waferMap = [];
+            for (let i = 0; i < 26; i++) {
+                waferMap.push(gridData.slice(i * 26, (i + 1) * 26));
+            }
+
+            try {
+                const response = await fetch('/api/predict_test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ wafer_map: waferMap })
+                });
+                
+                const data = await response.json();
+                
+                // 결과 표시
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('result-area').style.opacity = '1';
+                
+                const labelElem = document.getElementById('pred-label');
+                labelElem.innerText = data.result;
+                
+                // 색상 변경 (정상: 초록, 불량: 빨강)
+                if (data.result === 'none') labelElem.style.color = '#1dd1a1';
+                else labelElem.style.color = '#ff6b6b';
+                
+                document.getElementById('pred-conf').innerText = `확신: ${data.confidence.toFixed(1)}%`;
+
+            } catch (error) {
+                alert("서버 통신 오류! app.py가 켜져 있는지 확인하세요.");
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('result-area').style.opacity = '1';
+            }
+        }
+
+        // 시작 시 실행
+        initGrid();
+    </script>
+</body>
+</html>
